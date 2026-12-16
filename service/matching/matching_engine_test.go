@@ -1760,7 +1760,7 @@ func (s *matchingEngineSuite) TestRespondNexusTask_RejectsOtherNamespace() {
 	} {
 		for _, method := range []string{"completed", "failed"} {
 			s.Run(kind.String()+"/"+method, func() {
-				s.matchingEngine.nexusResults = collection.NewSyncMap[taskResultKey, chan *nexusResult]()
+				s.matchingEngine.nexusResults = collection.NewSyncMap[taskResultKey, func(*nexusResult)]()
 				s.matchingEngine.outstandingPollers = collection.NewSyncMap[string, context.CancelFunc]()
 				s.matchingEngine.shutdownWorkers = cache.New(100, &cache.Options{TTL: 30 * time.Second})
 				taskQueue := &taskqueuepb.TaskQueue{Name: "nexus-tq-" + uuid.NewString(), Kind: kind}
@@ -4710,7 +4710,7 @@ func (s *matchingEngineSuite) TestDispatchNexusTask_ValidateTimeoutBuffer() {
 			partition, err := tqid.PartitionFromProto(nexusRequest.GetTaskQueue(), "my-nsid", enumspb.TASK_QUEUE_TYPE_NEXUS)
 			require.NoError(t, err)
 			s.matchingEngine.partitions[partition.Key()] = mockPartitionManager
-			s.matchingEngine.nexusResults = collection.NewSyncMap[taskResultKey, chan *nexusResult]()
+			s.matchingEngine.nexusResults = collection.NewSyncMap[taskResultKey, func(*nexusResult)]()
 
 			ctx, cancel := context.WithTimeout(context.Background(), ctxTimeout)
 			defer cancel()
@@ -4787,7 +4787,7 @@ func (s *matchingEngineSuite) TestPollNexusTaskQueue_TaskTokenContainsTaskQueueK
 			s.matchingEngine.partitionsLock.Lock()
 			s.matchingEngine.partitions[partition.Key()] = mockPM
 			s.matchingEngine.partitionsLock.Unlock()
-			s.matchingEngine.nexusResults = collection.NewSyncMap[taskResultKey, chan *nexusResult]()
+			s.matchingEngine.nexusResults = collection.NewSyncMap[taskResultKey, func(*nexusResult)]()
 			s.matchingEngine.outstandingPollers = collection.NewSyncMap[string, context.CancelFunc]()
 			s.matchingEngine.shutdownWorkers = cache.New(100, &cache.Options{TTL: 30 * time.Second})
 

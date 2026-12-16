@@ -143,6 +143,7 @@ type (
 		NexusEndpointsRefreshInterval      dynamicconfig.DurationPropertyFn
 		MinDispatchTaskTimeout             dynamicconfig.DurationPropertyFnWithNamespaceFilter
 		LatencySensitiveMinDispatchTimeout dynamicconfig.DurationPropertyFnWithNamespaceFilter
+		WorkerCommandBatchMaxCommands      dynamicconfig.IntPropertyFnWithNamespaceFilter
 
 		PollerScalingBacklogAgeScaleUp      dynamicconfig.DurationPropertyFnWithTaskQueueFilter
 		PollerScalingWaitTime               dynamicconfig.DurationPropertyFnWithTaskQueueFilter
@@ -178,6 +179,7 @@ type (
 		QueryPollerUnavailableWindow        func() time.Duration
 		WorkerControllerNoPollerHookWindow  func() time.Duration
 		EmitTaskDispatchLatencyAtPoll       func() bool
+		WorkerCommandBatchMaxCommands       func() int
 		// Time to hold a poll request before returning an empty response if there are no tasks
 		LongPollExpirationInterval     func() time.Duration
 		BacklogTaskForwardTimeout      func() time.Duration
@@ -405,6 +407,7 @@ func NewConfig(
 		NexusEndpointsRefreshInterval:      dynamicconfig.MatchingNexusEndpointsRefreshInterval.Get(dc),
 		MinDispatchTaskTimeout:             nexusoperations.MinDispatchTaskTimeout.Get(dc),
 		LatencySensitiveMinDispatchTimeout: dynamicconfig.MatchingLatencySensitiveMinDispatchTimeout.Get(dc),
+		WorkerCommandBatchMaxCommands:      dynamicconfig.MatchingWorkerCommandBatchMaxCommands.Get(dc),
 
 		PollerScalingBacklogAgeScaleUp:      dynamicconfig.MatchingPollerScalingBacklogAgeScaleUp.Get(dc),
 		PollerScalingWaitTime:               dynamicconfig.MatchingPollerScalingWaitTime.Get(dc),
@@ -433,6 +436,9 @@ func newTaskQueueConfig(tq *tqid.TaskQueue, config *Config, ns namespace.Name) *
 
 	return &taskQueueConfig{
 		RangeSize: config.RangeSize,
+		WorkerCommandBatchMaxCommands: func() int {
+			return config.WorkerCommandBatchMaxCommands(ns.String())
+		},
 		EnableFairnessSub: func(cb func(dynamicconfig.GradualChange[bool])) (dynamicconfig.GradualChange[bool], func()) {
 			return config.EnableFairnessSub(ns.String(), taskQueueName, taskType, cb)
 		},

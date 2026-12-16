@@ -69,6 +69,17 @@ type waitingPoller struct {
 	queryOnly         bool              // if true, poller can be given only query task, otherwise any task
 	queued            bool              // true while in matcherData.pollers
 	taskForwarderType taskForwarderType // type of task forwarder (if any)
+
+	// canSelectTask applies only during a MatchPollerImmediately call.
+	canSelectTask func(*internalTask) bool
+}
+
+// pollBatchPolicy tracks the capacity remaining after the first task matches.
+type pollBatchPolicy interface {
+	// canSelectTask checks fit without changing the budget. It runs under the matcher lock.
+	canSelectTask(candidate *internalTask) bool
+	// recordSelection updates the budget after a match and reports whether to try another.
+	recordSelection(task *internalTask) (canContinue bool)
 }
 
 type matchResult struct {
@@ -285,7 +296,7 @@ func (tm *priTaskMatcher) takeValidatorBatch(ctxs []context.Context, n int) ([]*
 	}
 	tasks := []*internalTask{res.task}
 	for len(tasks) < n {
-		more := tm.data.MatchPollerImmediately(&waitingPoller{taskForwarderType: validatorTaskForwarder})
+		more := tm.data.MatchPollerImmediately(&waitingPoller{taskForwarderType: validatorTaskForwarder}, nil)
 		if more == nil || more.task == nil {
 			break
 		}
@@ -859,7 +870,7 @@ func (tm *priTaskMatcher) poll(
 
 	var res *matchResult
 	if pollMetadata.conditions.GetNoWait() {
-		res = tm.data.MatchPollerImmediately(poller)
+		res = tm.data.MatchPollerImmediately(poller, nil)
 	} else {
 		ctxs := []context.Context{ctx, tm.tqCtx}
 		res = tm.data.EnqueuePollerAndWait(ctxs, poller)
@@ -893,7 +904,47 @@ func (tm *priTaskMatcher) poll(
 		tm.emitForwardedSourceStats(task.isForwarded(), pollMetadata.forwardedFrom)
 	}
 
+	if policy := tm.batchPolicyForPoll(poller, task); policy != nil {
+		task.pollBatch = tm.collectPollBatch(ctx, pollMetadata, task, policy)
+	}
 	return task, nil
+}
+
+// batchPolicyForPoll returns a policy for the matched task, or nil to return it alone.
+func (tm *priTaskMatcher) batchPolicyForPoll(poller *waitingPoller, first *internalTask) pollBatchPolicy {
+	if tm.partition.Kind() == enumspb.TASK_QUEUE_KIND_WORKER_COMMANDS &&
+		!poller.queryOnly && !first.isStarted() && poller.pollMetadata.forwardedFrom == "" {
+		return newWorkerCommandBatchPolicy(first, tm.config.WorkerCommandBatchMaxCommands())
+	}
+	return nil
+}
+
+// collectPollBatch takes ready tasks for the same poll without waiting. It returns
+// all selected tasks in order, including first. A nil result leaves first on its own.
+func (tm *priTaskMatcher) collectPollBatch(
+	ctx context.Context,
+	metadata *pollMetadata,
+	first *internalTask,
+	policy pollBatchPolicy,
+) []*internalTask {
+	var batch []*internalTask
+	for ctx.Err() == nil {
+		// Each attempt stays local and gives older waiting polls their usual precedence.
+		poller := &waitingPoller{startTime: time.Now(), pollMetadata: metadata}
+		match := tm.data.MatchPollerImmediately(poller, policy.canSelectTask)
+		if match == nil || match.ctxErr != nil {
+			break
+		}
+		if batch == nil {
+			batch = []*internalTask{first, match.task}
+		} else {
+			batch = append(batch, match.task)
+		}
+		if !policy.recordSelection(match.task) {
+			break
+		}
+	}
+	return batch
 }
 
 // recordPollSuccess is called by internalTask.finish when a task this matcher handed to a poller

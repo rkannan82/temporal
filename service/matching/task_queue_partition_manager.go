@@ -1223,6 +1223,9 @@ func (pm *taskQueuePartitionManagerImpl) DispatchNexusTask(
 	}
 
 	task := newInternalNexusTask(taskId, deadline, opDeadline, request)
+	if pm.partition.Kind() == enumspb.TASK_QUEUE_KIND_WORKER_COMMANDS && pm.config.WorkerCommandBatchMaxCommands() > 1 {
+		task.nexus.workerCommandCount = countBatchableWorkerCommands(request)
+	}
 	pm.config.setDefaultPriority(task)
 
 reredirectTask:

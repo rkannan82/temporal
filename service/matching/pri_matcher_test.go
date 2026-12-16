@@ -495,14 +495,14 @@ func (s *PriMatcherSuite) TestChildRefundsAndRetriesBacklogAfterRemoteSyncMatchF
 		queue.EXPECT().AddSpooledTask(task).DoAndReturn(matcher.AddTask).Times(1)
 		require.NoError(t, matcher.AddTask(task))
 
-		first := matcher.data.MatchPollerImmediately(&waitingPoller{taskForwarderType: parentTaskForwarder})
+		first := matcher.data.MatchPollerImmediately(&waitingPoller{taskForwarderType: parentTaskForwarder}, nil)
 		require.NotNil(t, first)
 		_, err := matcher.forwardTask(first.task)
 		require.ErrorIs(t, err, errRemoteSyncMatchFailed)
 		require.Empty(t, completed)
 
 		// The retry can take the returned child token without advancing the child's clock.
-		retry := matcher.data.MatchPollerImmediately(&waitingPoller{taskForwarderType: parentTaskForwarder})
+		retry := matcher.data.MatchPollerImmediately(&waitingPoller{taskForwarderType: parentTaskForwarder}, nil)
 		require.NotNil(t, retry)
 		require.Same(t, task, retry.task)
 		_, err = matcher.forwardTask(retry.task)
@@ -1780,7 +1780,7 @@ func (s *PriMatcherSuite) TestSessionQueueDrainsAtZeroDispatchRate() {
 		require.NoError(t, matcher.AddTask(task))
 
 		// An ordinary poll is blocked, but the drain can still hand the task to History.
-		require.Nil(t, matcher.data.MatchPollerImmediately(&waitingPoller{}))
+		require.Nil(t, matcher.data.MatchPollerImmediately(&waitingPoller{}, nil))
 		var unbound []*persistencespb.AllocatedTaskInfo
 		drained := false
 		matcher.drainSessionWorkerQueue(
