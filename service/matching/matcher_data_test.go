@@ -111,7 +111,7 @@ func (s *MatcherDataSuite) pollImmediately(meta *pollMetadata) *matchResult {
 	return s.md.MatchPollerImmediately(&waitingPoller{
 		startTime:    s.now(),
 		pollMetadata: cmp.Or(meta, &pollMetadata{}),
-	})
+	}, nil)
 }
 
 func (s *MatcherDataSuite) queryFakeTime(duration time.Duration, respC chan<- taskResponse) {
@@ -446,7 +446,7 @@ func (s *MatcherDataSuite) TestValidatorSkipsFlowControl() {
 	s.Require().NoError(s.md.EnqueueTaskNoWait(t))
 	s.Nil(s.pollImmediately(nil), "normal poll should be rate limited")
 
-	pres := s.md.MatchPollerImmediately(&waitingPoller{taskForwarderType: validatorTaskForwarder})
+	pres := s.md.MatchPollerImmediately(&waitingPoller{taskForwarderType: validatorTaskForwarder}, nil)
 	s.Require().NotNil(pres)
 	s.Equal(t, pres.task)
 	s.Nil(t.fcTx)
@@ -894,6 +894,29 @@ func (s *MatcherDataSuite) TestMatchPollerImmediately() {
 	s.Equal(t2, res.task)
 }
 
+// TestMatchPollerImmediatelyStopsOnRejection verifies that a rejected task stays
+// queued and that the same attempt does not skip it to take a later task.
+func (s *MatcherDataSuite) TestMatchPollerImmediatelyStopsOnRejection() {
+	first := s.newBacklogTaskWithPriority(1, 0, nil, &commonpb.Priority{PriorityKey: 1})
+	second := s.newBacklogTaskWithPriority(2, 0, nil, &commonpb.Priority{PriorityKey: 5})
+	s.Require().NoError(s.md.EnqueueTaskNoWait(first))
+	s.Require().NoError(s.md.EnqueueTaskNoWait(second))
+
+	var checked []*internalTask
+	result := s.md.MatchPollerImmediately(&waitingPoller{pollMetadata: &pollMetadata{}}, func(task *internalTask) bool {
+		checked = append(checked, task)
+		return task == second
+	})
+	s.Nil(result)
+	s.Require().Len(checked, 1)
+	s.Same(first, checked[0])
+	s.Zero(s.md.pollers.Len())
+
+	// An ordinary poll still sees both tasks in their original order.
+	s.Same(first, s.pollImmediately(nil).task)
+	s.Same(second, s.pollImmediately(nil).task)
+}
+
 func (s *MatcherDataSuite) TestFindMatch() {
 	// Table-driven test for findMatch logic. Each case sets up one task and one poller
 	// and verifies whether they match.
@@ -1118,15 +1141,17 @@ func (s *MatcherDataSuite) TestFindMatch() {
 
 			// Call findMatch
 			s.md.lock.Lock()
-			foundTask, foundPoller, _ := s.md.findMatch(tc.allowForwarding)
+			foundTask, foundPoller, outcome := s.md.findMatch(tc.allowForwarding)
 			s.md.lock.Unlock()
 
 			if tc.shouldMatch {
-				s.NotNil(foundTask, "expected task to be returned")
-				s.NotNil(foundPoller, "expected poller to be returned")
+				s.Same(task, foundTask)
+				s.Same(poller, foundPoller)
+				s.Equal(syncMatchSuccess, outcome)
 			} else {
 				s.Nil(foundTask, "expected no task match")
 				s.Nil(foundPoller, "expected no poller match")
+				s.Equal(syncMatchNoPoller, outcome)
 			}
 		})
 	}

@@ -20,5 +20,6 @@ const (
 	NexusRequestIDKey = "nexus.request_id"
 	NexusServiceKey   = "nexus.service"
 
-	WorkerTaskIDKey = "worker_task.id"
+	WorkerTaskIDKey      = "worker_task.id"
+	WorkerTaskBatchIDKey = "worker_task.batch_id"
 )

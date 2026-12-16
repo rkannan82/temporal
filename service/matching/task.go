@@ -33,11 +33,12 @@ type (
 	}
 	// nexusTaskInfo contains the info for a nexus task
 	nexusTaskInfo struct {
-		taskID            string
-		createTime        *timestamppb.Timestamp
-		deadline          time.Time
-		operationDeadline time.Time
-		request           *matchingservice.DispatchNexusTaskRequest
+		taskID             string
+		createTime         *timestamppb.Timestamp
+		deadline           time.Time
+		operationDeadline  time.Time
+		request            *matchingservice.DispatchNexusTaskRequest
+		workerCommandCount int // Zero when this dispatch cannot be batched.
 	}
 	// startedTaskInfo contains info for any task received from
 	// another matching host. This type of task is already marked as started
@@ -87,6 +88,10 @@ type (
 		// pollSuccessMatcher is the matcher that handed this task to a poller. finish has it
 		// record poll_success if the dispatch succeeded.
 		pollSuccessMatcher *priTaskMatcher
+
+		// pollBatch holds every task in the response, in order. Only the first task
+		// carries the list. A single-task response leaves it nil.
+		pollBatch []*internalTask
 
 		// Flow control fields:
 		// After construction, limiters should only be accessed under matcherData lock.
@@ -245,6 +250,14 @@ func (task *internalTask) isQuery() bool {
 // isNexus returns true if the underlying task is a nexus task
 func (task *internalTask) isNexus() bool {
 	return task.nexus != nil
+}
+
+// dispatchCount returns how many queued tasks this poll matched.
+func (task *internalTask) dispatchCount() int {
+	if len(task.pollBatch) > 0 {
+		return len(task.pollBatch)
+	}
+	return 1
 }
 
 // isStarted is true when this task is already marked as started

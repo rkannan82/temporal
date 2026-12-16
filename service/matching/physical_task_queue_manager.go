@@ -504,14 +504,15 @@ func (c *physicalTaskQueueManagerImpl) PollTask(
 		task.backlogCountHint = c.backlogCountHint
 
 		pri := priorityKey(task.getPriority().GetPriorityKey())
+		dispatched := task.dispatchCount()
 		if pollMetadata.forwardedFrom == "" {
 			// Count the dispatch on the partition that received the original poll.
-			c.incTaskTracker(c.tasksDispatched, pri, 1)
+			c.incTaskTracker(c.tasksDispatched, pri, dispatched)
 		}
 		if task.source == enumsspb.TASK_SOURCE_HISTORY && !task.isForwarded() {
 			// Count the sync match if the task was added and matched on this partition,
 			// even if the poll was forwarded.
-			c.incTaskTracker(c.tasksSyncMatched, pri, 1)
+			c.incTaskTracker(c.tasksSyncMatched, pri, dispatched)
 		}
 		return task, nil
 	}

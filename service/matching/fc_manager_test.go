@@ -55,7 +55,7 @@ func testPollForwarderBypassesFlowControl(t *testing.T, kind pollForwarderType) 
 
 	// The forwarder takes the poll without a local token.
 	poller := &waitingPoller{startTime: ts.Now(), forwardCtx: t.Context()}
-	require.Nil(t, data.MatchPollerImmediately(poller))
+	require.Nil(t, data.MatchPollerImmediately(poller, nil))
 	require.NotNil(t, task.matchResult)
 	require.Same(t, poller, task.matchResult.poller)
 	require.Nil(t, task.fcTx)

@@ -420,7 +420,15 @@ func (d *matcherData) MatchTaskImmediately(task *internalTask) syncMatchOutcome 
 	return outcome
 }
 
-func (d *matcherData) MatchPollerImmediately(poller *waitingPoller) *matchResult {
+// MatchPollerImmediately tries to match one task without waiting.
+//
+// canSelectTask lets the caller decide if a task fits this poll. If it returns
+// true, the matcher checks flow control as usual. If it returns false, this poll
+// stops and the task stays available to other pollers. Pass nil for normal matching.
+//
+// The check runs under the matcher lock before taking the task. It must return
+// promptly without calling back into the matcher.
+func (d *matcherData) MatchPollerImmediately(poller *waitingPoller, canSelectTask func(*internalTask) bool) *matchResult {
 	d.lock.Lock()
 	defer d.lock.Unlock()
 
@@ -429,13 +437,17 @@ func (d *matcherData) MatchPollerImmediately(poller *waitingPoller) *matchResult
 	}
 
 	poller.initMatch(d)
+	poller.canSelectTask = canSelectTask
 	d.pollers.Add(poller)
 	d.findAndWakeMatches()
-	// don't wait, check if match() picked this one already
+	poller.canSelectTask = nil
 	if poller.matchResult != nil {
 		return poller.matchResult
 	}
-	d.pollers.Remove(poller)
+	// A failed check may have already removed the poller.
+	if poller.queued {
+		d.pollers.Remove(poller)
+	}
 	return nil
 }
 
@@ -502,8 +514,9 @@ func (d *matcherData) findMatch(allowForwarding bool) (
 			return true
 		}
 
-		var poller *waitingPoller
-		for poller = d.pollers.head; poller != nil; poller = poller.next {
+		var poller, next *waitingPoller
+		for poller = d.pollers.head; poller != nil; poller = next {
+			next = poller.next // Removing a poller clears its links.
 			// Queries that are dispatched directly via matching do not call RecordWorkflowTaskStarted.
 			// For single session workflows, this would mean that we are not attaching an exclusive worker to the workflow
 			// on the history side in this code path.
@@ -532,6 +545,15 @@ func (d *matcherData) findMatch(allowForwarding bool) (
 				// Note the ">" above: "min" priority is a numeric max.
 				// Also note: this condition will be false for draining tasks since we artifically boost
 				// their priority above "1". that's inaccurate but it's just a temporary situation.
+				continue
+			}
+			if poller.canSelectTask != nil && !poller.canSelectTask(task) {
+				// Leave the task queued so another poller can take it.
+				d.pollers.Remove(poller)
+				// If there are no pollers left, skip the rest of the queue.
+				if d.pollers.head == nil {
+					return false
+				}
 				continue
 			}
 			break // use this poller

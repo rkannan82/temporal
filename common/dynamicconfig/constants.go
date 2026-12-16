@@ -1723,6 +1723,11 @@ like partition and worker-version) instead of being emitted at the matcher level
 		`MatchingLatencySensitiveMinDispatchTimeout is the time Matching reserves before the request deadline to return a timeout.
 For worker commands, including Workflow Task heartbeat notifications, it replaces component.nexusoperations.limit.dispatch.task.timeout.min.`,
 	)
+	MatchingWorkerCommandBatchMaxCommands = NewNamespaceIntSetting(
+		"matching.workerCommandBatchMaxCommands",
+		1,
+		`Maximum commands in one worker-command batch. A value of one or less disables batching.`,
+	)
 	MatchingListNexusEndpointsLongPollTimeout = NewGlobalDurationSetting(
 		"matching.listNexusEndpointsLongPollTimeout",
 		5*time.Minute-10*time.Second,
